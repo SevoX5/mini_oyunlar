@@ -3,13 +3,15 @@ SİBER KAÇIŞ  -  Neo-İstanbul, 2147
 Geleceğin şehrinde robotlarla savaş, görevleri tamamla ve sistemi kurtar.
 
 SES: Tüm sesler ve müzik oyun açılırken kodla üretilir (ekstra dosya / kütüphane gerekmez).
+EKRAN: Oyun açılınca direkt TAM EKRAN başlar. Görüş alanı monitörün oranına göre yanlara genişler
+       (siyah bant kalmaz). Çıkmak için sağ üstteki kırmızı X (onay sorar).
 
 KONTROLLER
   WASD / Ok tuşları : hareket          Fare : nişan al
   Sol tık (basılı)  : ateş             SPACE : atılma / dash (hasar almazsın)
   1 / 2 / 3 / tekerlek : silah değiştir
   E (basılı tut)    : terminal hackle  ESC / P : duraklat
-  N                 : sesi aç / kapat
+  N                 : sesi aç / kapat  X (sağ üst) : oyundan çık
 """
 import math
 import os
@@ -21,17 +23,45 @@ import pygame
 from pygame import Vector2 as Vek   # Vek(x, y): konum / hız gibi iki boyutlu vektör
 
 # ----------------------------------------------------------------- sabitler
-GENISLIK, YUKSEKLIK = 1100, 720        # pencere boyutu (piksel)
+GENISLIK, YUKSEKLIK = 1100, 720        # görüş alanı boyutu (GENISLIK, tam ekranda monitörün oranına göre aşağıda yeniden hesaplanır)
 KARE_HIZI = 60                         # saniyedeki kare sayısı (FPS)
 DUNYA_G, DUNYA_Y = 2600, 1900          # oyun dünyasının genişliği ve yüksekliği
 SOKAK_X = [600, 1100, 1600, 2100]      # dikey sokakların orta çizgisi (x)
 SOKAK_Y = [500, 920, 1340]             # yatay sokakların orta çizgisi (y)
 ASANSOR_KONUM = Vek(2100, 1340)        # kaçış asansörünün dünyadaki yeri
 
+try:                                        # Windows'ta tam ekranda net görüntü için (DPI ölçekleme kapalı)
+    import ctypes
+    ctypes.windll.user32.SetProcessDPIAware()
+except Exception:
+    pass
+
 pygame.mixer.pre_init(22050, -16, 1, 512)   # ses sistemi ayarı (pygame.init'ten ÖNCE olmalı)
 pygame.init()
-ekran = pygame.display.set_mode((GENISLIK, YUKSEKLIK))   # gerçek pencere
+try:
+    ekran = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)   # açılışta direkt tam ekran (monitörün kendi çözünürlüğü)
+except pygame.error:
+    ekran = pygame.display.set_mode((GENISLIK, YUKSEKLIK))       # tam ekran olmazsa normal pencere
 pygame.display.set_caption("SİBER KAÇIŞ")
+
+# Görüş alanı: yükseklik sabit (720), genişlik monitörün oranına göre ayarlanır -> ekran tamamen dolar
+GERCEK_G, GERCEK_Y = ekran.get_size()
+GENISLIK = max(1100, min(2400, round(YUKSEKLIK * GERCEK_G / GERCEK_Y)))
+OLCEK = min(GERCEK_G / GENISLIK, GERCEK_Y / YUKSEKLIK)               # görüş alanı -> ekran büyütme oranı
+GORUNEN_G, GORUNEN_Y = int(GENISLIK * OLCEK), int(YUKSEKLIK * OLCEK)
+OFSET_X, OFSET_Y = (GERCEK_G - GORUNEN_G) // 2, (GERCEK_Y - GORUNEN_Y) // 2
+
+_gercek_fare_konumu = pygame.mouse.get_pos
+
+
+def _oyun_fare_konumu():
+    """Fare konumunu ekran pikselinden görüş alanı koordinatına çevirir (büyütme olsa da nişan doğru çalışsın)."""
+    x, y = _gercek_fare_konumu()
+    return int((x - OFSET_X) / OLCEK), int((y - OFSET_Y) / OLCEK)
+
+
+pygame.mouse.get_pos = _oyun_fare_konumu
+
 saat = pygame.time.Clock()                                # kare hızını sabitlemek için
 tuval = pygame.Surface((GENISLIK, YUKSEKLIK))             # her şeyin önce çizildiği yüzey
 YAZI_TIPI = "dejavusansmono,consolas,couriernew,monospace"
@@ -48,6 +78,50 @@ TURUNCU = (255, 140, 40)
 MOR = (175, 95, 255)
 KIRMIZI = (255, 65, 80)
 BEYAZ = (255, 255, 255)
+
+# --- sağ üstteki çıkış (X) düğmesi ve "çıkılsın mı?" penceresi (ekran pikselleriyle çizilir)
+_K = max(1.0, OLCEK)                                                   # yüksek çözünürlükte düğmeler de büyüsün
+X_DUGME = pygame.Rect(GERCEK_G - int(54 * _K), int(8 * _K), int(42 * _K), int(42 * _K))
+onay_yazi = pygame.font.SysFont(YAZI_TIPI, int(26 * _K), bold=True)
+onay_perde = pygame.Surface((GERCEK_G, GERCEK_Y), pygame.SRCALPHA)
+onay_perde.fill((0, 0, 12, 175))
+
+
+def onay_dugmeleri():
+    """'Evet' ve 'Hayır' düğmelerinin ekran dikdörtgenleri."""
+    w, h = int(170 * _K), int(54 * _K)
+    cx, cy = GERCEK_G // 2, GERCEK_Y // 2
+    return (pygame.Rect(cx - w - int(15 * _K), cy + int(20 * _K), w, h),
+            pygame.Rect(cx + int(15 * _K), cy + int(20 * _K), w, h))
+
+
+def ust_katman_ciz(onay):
+    """Sağ üstteki kırmızı X'i; onay isteniyorsa 'çıkılsın mı?' penceresini ekrana çizer."""
+    fare = _gercek_fare_konumu()
+    c, r = X_DUGME.center, X_DUGME.w // 2
+    pygame.draw.circle(ekran, BEYAZ, c, r)
+    pygame.draw.circle(ekran, (255, 110, 120) if X_DUGME.collidepoint(fare) else (225, 60, 80), c, r - 3)
+    d, kalin = int(r * 0.42), max(3, int(4 * _K))
+    pygame.draw.line(ekran, BEYAZ, (c[0] - d, c[1] - d), (c[0] + d, c[1] + d), kalin)
+    pygame.draw.line(ekran, BEYAZ, (c[0] - d, c[1] + d), (c[0] + d, c[1] - d), kalin)
+    if not onay:
+        return
+    ekran.blit(onay_perde, (0, 0))
+    evet, hayir = onay_dugmeleri()
+    panel = pygame.Rect(0, 0, int(480 * _K), int(200 * _K))
+    panel.center = (GERCEK_G // 2, GERCEK_Y // 2 + int(5 * _K))
+    pygame.draw.rect(ekran, (14, 10, 34), panel)
+    pygame.draw.rect(ekran, TURKUAZ, panel, 2)
+    yazi = onay_yazi.render("Oyundan çıkılsın mı?", True, BEYAZ)
+    ekran.blit(yazi, yazi.get_rect(center=(GERCEK_G // 2, panel.y + int(50 * _K))))
+    for kutu, etiket, renk in ((evet, "EVET", (225, 60, 80)), (hayir, "HAYIR", (60, 200, 110))):
+        if kutu.collidepoint(fare):
+            renk = tuple(min(255, v + 35) for v in renk)
+        pygame.draw.rect(ekran, renk, kutu, border_radius=int(10 * _K))
+        pygame.draw.rect(ekran, BEYAZ, kutu, 2, border_radius=int(10 * _K))
+        yazi = onay_yazi.render(etiket, True, BEYAZ)
+        ekran.blit(yazi, yazi.get_rect(center=kutu.center))
+
 
 REKOR_DOSYASI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "siber_kacis_rekor.txt")
 
@@ -790,6 +864,7 @@ class Oyun:
             self.rekor = 0
         self.durum, self.zaman, self.goruntu_kopya, self.kamera = "menu", 0.0, None, Vek(0, 0)
         # durum: "menu" | "oyun" | "duraklat" | "bitti" | "kazandi"
+        self.cikis_onay = False                                    # "çıkılsın mı?" penceresi açık mı (açıkken oyun durur)
         self.ses_durumu = None                                     # müzik seviyesi en son hangi durum için ayarlandı
         self.sifirla()
 
@@ -955,6 +1030,26 @@ class Oyun:
         if olay.type == pygame.QUIT:
             pygame.quit()
             sys.exit()
+        if olay.type == pygame.MOUSEBUTTONDOWN and olay.button == 1:
+            if self.cikis_onay:                                    # "çıkılsın mı?" penceresindeki Evet / Hayır
+                evet, hayir = onay_dugmeleri()
+                if evet.collidepoint(olay.pos):
+                    pygame.quit()
+                    sys.exit()
+                if hayir.collidepoint(olay.pos):
+                    self.cikis_onay = False
+                return
+            if X_DUGME.collidepoint(olay.pos):                     # sağ üstteki X
+                self.cikis_onay = True
+                return
+        if self.cikis_onay:                                        # onay penceresi açıkken başka girdi işlenmez
+            if olay.type == pygame.KEYDOWN:
+                if olay.key in (pygame.K_RETURN, pygame.K_y):
+                    pygame.quit()
+                    sys.exit()
+                if olay.key in (pygame.K_ESCAPE, pygame.K_n):
+                    self.cikis_onay = False
+            return
         durum = self.durum
         if olay.type == pygame.KEYDOWN:
             tus = olay.key
@@ -1263,7 +1358,9 @@ class Oyun:
             self.ses_durumu = self.durum
             ses.muzik_seviye_ayarla({"menu": 0.30, "oyun": 0.35, "duraklat": 0.12,
                                      "bitti": 0.10, "kazandi": 0.15}[self.durum])
-        if self.durum == "oyun":
+        if self.cikis_onay:
+            gecen = 0.0                                           # onay penceresi açıkken oyun donar
+        if self.durum == "oyun" and not self.cikis_onay:
             self.guncelle(gecen)
         if self.durum == "oyun":
             self.oyunu_ciz(gecen)
@@ -1285,8 +1382,11 @@ class Oyun:
                 self.son_ekran_ciz("ŞEHİR KURTULDU", YESIL, "ÇEKİRDEK-X yok edildi. Neo-İstanbul özgür!")
         kayma_x = random.uniform(-self.sarsinti, self.sarsinti) if self.sarsinti and self.durum == "oyun" else 0
         kayma_y = random.uniform(-self.sarsinti, self.sarsinti) if self.sarsinti and self.durum == "oyun" else 0
+        kare = tuval if (GORUNEN_G, GORUNEN_Y) == (GENISLIK, YUKSEKLIK) else \
+            pygame.transform.smoothscale(tuval, (GORUNEN_G, GORUNEN_Y))   # görüş alanını ekrana büyüt
         ekran.fill((0, 0, 0))
-        ekran.blit(tuval, (kayma_x, kayma_y))                     # ekran sarsıntısı: tuvali hafifçe kaydırarak göster
+        ekran.blit(kare, (OFSET_X + kayma_x * OLCEK, OFSET_Y + kayma_y * OLCEK))   # ekran sarsıntısı: tuvali hafifçe kaydırarak göster
+        ust_katman_ciz(self.cikis_onay)                           # sağ üstteki X (ve açıksa onay penceresi)
 
 
 def ana():

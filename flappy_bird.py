@@ -3,7 +3,8 @@
 Kurulum:   pip install pygame
 Çalıştır:  python flappy_bird.py
 
-Kontroller: Space / ↑ / sol tık = zıpla,  P = duraklat,  ESC = ana menü
+Kontroller: Space / ↑ / sol tık = zıpla,  P = duraklat,  ESC = ana menü,  F11 = tam ekran / pencere
+Oyun açılınca direkt TAM EKRAN başlar. Çıkmak için ana menüdeki "Çıkış" düğmesi kullanılır.
 Tüm görseller ve sesler kodla üretilir; harici dosya gerekmez.
 İsteğe bağlı: bu dosyanın yanındaki assets/sounds/ klasörüne flap, score, hit,
 start, gameover, music adlı .ogg/.wav/.mp3 dosyaları koyarsanız onlar kullanılır.
@@ -1023,10 +1024,16 @@ def star_points(cx, cy, r_out, r_in, n=5):
 
 class Game:
     def __init__(self):
+        try:                                           # Windows'ta tam ekranda net görüntü (DPI ölçekleme kapalı)
+            import ctypes
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
         pygame.mixer.pre_init(22050, -16, 1, 512)     # init() öncesi: kendi ses ayarımız
         pygame.init()
         pygame.display.set_caption("Flappy Bird")
-        self.window = pygame.display.set_mode(self._initial_window_size(), pygame.RESIZABLE)
+        self.fullscreen = True                         # açılışta direkt tam ekran
+        self.window = self._set_display(True)
         self.clock = pygame.time.Clock()
         self.view = (0, 0, 1.0)                          # (x kayması, y kayması, ölçek)
         self.scroll_far = self.scroll_near = self.scroll_ground = 0.0
@@ -1093,11 +1100,19 @@ class Game:
             self.build_scenery()
             self._build_ui()
 
+    def _set_display(self, fullscreen):
+        """Tam ekran (monitörün kendi çözünürlüğü) ya da boyutlandırılabilir pencere kurar."""
+        if fullscreen:
+            try:
+                return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            except Exception:
+                self.fullscreen = False
+        return pygame.display.set_mode(self._initial_window_size(), pygame.RESIZABLE)
+
     def toggle_fullscreen(self):
-        try:
-            pygame.display.toggle_fullscreen()
-        except Exception:
-            pass
+        """F11: tam ekran <-> pencere."""
+        self.fullscreen = not self.fullscreen
+        self.window = self._set_display(self.fullscreen)
 
     @staticmethod
     def _initial_window_size():

@@ -5,12 +5,18 @@ OYUN MERKEZİ  -  Kayıt ol / Giriş yap  ->  oyun ikonları  ->  oyunu başlat
 py -3.12 oyun_merkezi.py
 
 Bu dosya, aşağıdaki oyun dosyalarıyla AYNI KLASÖRDE olmalı:
-    neon_storm.py     siber_kacis.py
+    neon_storm.py     siber_kacis.py     flappy_bird.py     seker_oyunu.py
+    kizil_pelerin.py  ates_su.py         altın_al.py        golge_kule.py
 Kullanıcılar 'kullanicilar.json' dosyasında saklanır (şifreler karıştırılarak / hash'lenerek).
 
 Aynı klasörde olması gerekenler:
     ayarlar.py  temalar.py  oyun_baslatici.py  (neon_storm.py  siber_kacis.py)
 Ayarlar 'ayarlar.json' dosyasında, kullanıcıya özel saklanır.
+
+YENİ OYUN EKLEMEK İÇİN: OYUNLAR listesine bir satır ekle (kimlik, dosya, renk),
+sonra ikon_olustur() içine o kimlik için bir ikon ve OYUN_YEDEK içine başlık/açıklama ekle.
+Menüde aynı anda 3 kart görünür; fazlası için yanlardaki oklar (veya ← → tuşları,
+fare tekerleği) ile oyunlar arasında gidip gelinir.
 """
 import array
 import hashlib
@@ -44,14 +50,29 @@ TURUNCU = (255, 140, 40)
 MOR = (175, 95, 255)
 KIRMIZI = (255, 80, 90)
 BEYAZ = (255, 255, 255)
+SEKER = (255, 130, 220)                               # şeker oyununun kart rengi
+KIZIL = (235, 65, 65)                                 # Kızıl Pelerin kart rengi
+ATES = (255, 105, 55)                                 # Ateş ve Su kart rengi
+ALTIN = (255, 190, 40)                                # Altın Al kart rengi
+GOLGE = (150, 110, 255)                               # Gölge Kule kart rengi
 
 OYUNLAR = [
     dict(kimlik="neon", dosya="neon_storm.py", renk=TURKUAZ),
     dict(kimlik="siber", dosya="siber_kacis.py", renk=PEMBE,
          rekor="siber_kacis_rekor.txt"),
     dict(kimlik="flappy", dosya="flappy_bird.py", renk=SARI),
+    # dogrudan=True: oyun_baslatici.py (tuş ayarı katmanı) kullanılmadan doğrudan çalıştırılır
+    dict(kimlik="seker", dosya="seker_oyunu.py", renk=SEKER, dogrudan=True),
+    dict(kimlik="kizil", dosya="kizil_pelerin.py", renk=KIZIL, dogrudan=True),
+    dict(kimlik="atessu", dosya="ates_su.py", renk=ATES, dogrudan=True),
+    dict(kimlik="altin", dosya="altın_al.py", renk=ALTIN, dogrudan=True),
+    dict(kimlik="golge", dosya="golge_kule.py", renk=GOLGE, dogrudan=True),
 ]
 AYAR = ayarlar.AyarDeposu()                           # kullanıcıya özel ayarlar (ayarlar.json)
+
+# Kart yerleşimi: aynı anda GORUNEN kart görünür, geri kalanı oklarla kaydırılır
+KART_GEN, KART_BOSLUK, KART_Y, KART_YUK = 300, 24, 215, 380
+GORUNEN = 3
 
 pygame.mixer.pre_init(44100, -16, 1, 512)             # ses sistemi: pygame.init'ten ÖNCE ayarlanmalı
 pygame.init()
@@ -114,6 +135,57 @@ def ses_cal(ad):
 
 
 sesleri_hazirla()
+
+
+# ----------------------------------------------------------------- oyun yazıları (yedekli)
+# ayarlar.py içindeki dil dosyasında "oyun.<kimlik>.baslik / aciklama" anahtarı yoksa
+# (yeni eklenen oyunlar için) buradaki yedek metinler kullanılır.
+OYUN_YEDEK = {
+    "seker": {
+        "baslik": {"tr": "ŞEKER PATLAT", "en": "CANDY MATCH"},
+        "aciklama": {"tr": "Şekerleri eşleştir, bölümleri geç, yıldız topla ve haritada ilerle.",
+                     "en": "Match candies, clear levels, collect stars and travel the map."},
+    },
+    "kizil": {
+        "baslik": {"tr": "KIZIL PELERİN", "en": "RED CAPE"},
+        "aciklama": {"tr": "Kadim ormanda canavarları yen, varilleri kır, altın topla ve yeni silahların kilidini aç.",
+                     "en": "Defeat monsters in the ancient forest, smash barrels, collect gold and unlock new weapons."},
+    },
+    "atessu": {
+        "baslik": {"tr": "ATEŞ VE SU", "en": "FIRE & WATER"},
+        "aciklama": {"tr": "İki karakteri birlikte yönet, tuzaklardan kaçın ve ikisi de kapıya ulaşsın.",
+                     "en": "Control both heroes together, avoid the traps and get them both to the doors."},
+    },
+    "altin": {
+        "baslik": {"tr": "ALTIN AL", "en": "GRAB THE GOLD"},
+        "aciklama": {"tr": "Altınları topla, engellerden kaç ve en yüksek skoru yap.",
+                     "en": "Collect the gold, dodge the obstacles and beat the high score."},
+    },
+    "golge": {
+        "baslik": {"tr": "GÖLGE KULE", "en": "SHADOW TOWER"},
+        "aciklama": {"tr": "Gölgelerin kulesine meydan oku, tehlikeleri aş ve zirveye ulaş.",
+                     "en": "Take on the tower of shadows, overcome the dangers and reach the top."},
+    },
+}
+
+
+def oyun_metni(kimlik, alan):
+    """Oyunun başlık/açıklamasını döndürür: önce dil dosyası, yoksa yedek metin."""
+    anahtar = "oyun." + kimlik + "." + alan
+    try:
+        metin = t(anahtar)
+    except Exception:
+        metin = anahtar
+    if metin and anahtar not in str(metin):
+        return metin
+    yedek = OYUN_YEDEK.get(kimlik, {}).get(alan)
+    if yedek:
+        try:
+            dil = str(AYAR.al("dil")).lower()
+        except Exception:
+            dil = "tr"
+        return yedek["en" if dil.startswith("en") else "tr"]
+    return anahtar
 
 
 # ----------------------------------------------------------------- kullanıcı veritabanı
@@ -334,7 +406,168 @@ def ikon_olustur(oyun_kimligi, boyut=(300, 190)):
         pygame.draw.rect(yuzey, (220, 190, 100), (0, 175, genislik, 15))
         pygame.draw.rect(yuzey, (60, 180, 70), (0, 175, genislik, 5))
 
-    
+    elif oyun_kimligi == "seker":                      # Şeker Patlat: pembe gökyüzü, tahta ve şekerler
+        for y in range(yukseklik):                     # gökyüzü geçişi (mavi -> pembe)
+            k = y / yukseklik
+            pygame.draw.line(yuzey, (int(120 + 135 * k), int(200 - 15 * k), int(255 - 30 * k)), (0, y), (genislik, y))
+        yildiz = []
+        for i in range(10):                            # küçük yıldız köşeleri
+            r = 9 if i % 2 == 0 else 4
+            yildiz.append((r * math.cos(-math.pi / 2 + i * math.pi / 5), r * math.sin(-math.pi / 2 + i * math.pi / 5)))
+        for x, y in ((28, 28), (272, 24), (150, 14), (22, 120), (280, 118)):
+            cokgen_ciz(yuzey, SARI, yildiz, (x, y), 0, 0)
+        pygame.draw.ellipse(yuzey, (110, 205, 100), (-40, 168, 210, 60))       # yeşil tepecikler
+        pygame.draw.ellipse(yuzey, (90, 190, 90), (110, 174, 250, 60))
+        tahta = pygame.Rect(52, 14, 196, 132)
+        pygame.draw.rect(yuzey, (240, 130, 225), tahta.inflate(10, 10), border_radius=12)
+        pygame.draw.rect(yuzey, (84, 48, 134), tahta)
+        renkler = [(160, 80, 230), (235, 45, 60), (255, 215, 40), (50, 165, 250), (255, 150, 30), (80, 210, 90)]
+        for r in range(3):
+            for c in range(4):
+                if (r + c) % 2:
+                    pygame.draw.rect(yuzey, (104, 62, 160), (tahta.x + c * 49, tahta.y + r * 44, 49, 44))
+        parlama_ciz(yuzey, (255, 255, 255), (tahta.x + 73, tahta.y + 66), 46)   # eşleşen satırın parıltısı
+        for r in range(3):
+            for c in range(4):
+                k = (c * 2 + r * 3) % 6
+                if r == 1 and c < 3:
+                    k = 3                              # ortadaki satırda 3'lü eşleşme
+                cx, cy = tahta.x + c * 49 + 24, tahta.y + r * 44 + 22
+                renk = renkler[k]
+                if k == 0:                             # yuvarlak lolipop
+                    pygame.draw.circle(yuzey, karart(renk, 0.6), (cx, cy + 2), 16)
+                    pygame.draw.circle(yuzey, renk, (cx, cy), 16)
+                elif k == 1:                           # jelibon
+                    pygame.draw.ellipse(yuzey, renk, (cx - 17, cy - 9, 34, 18))
+                elif k == 2:                           # üçgen şeker
+                    pygame.draw.polygon(yuzey, renk, [(cx, cy - 16), (cx + 17, cy + 13), (cx - 17, cy + 13)])
+                elif k == 3:                           # halka şeker
+                    pygame.draw.circle(yuzey, renk, (cx, cy), 16)
+                    pygame.draw.circle(yuzey, (84, 48, 134) if (r + c) % 2 == 0 else (104, 62, 160), (cx, cy), 6)
+                elif k == 4:                           # çiçek şeker
+                    for a in range(6):
+                        pygame.draw.circle(yuzey, renk, (int(cx + math.cos(a * 1.047) * 10), int(cy + math.sin(a * 1.047) * 10)), 7)
+                    pygame.draw.circle(yuzey, (255, 200, 120), (cx, cy), 7)
+                else:                                  # kare jelatin
+                    pygame.draw.rect(yuzey, renk, (cx - 14, cy - 14, 28, 28), border_radius=9)
+                pygame.draw.ellipse(yuzey, (255, 255, 255), (cx - 10, cy - 11, 9, 5))   # parlak nokta
+
+    elif oyun_kimligi == "kizil":                      # Kızıl Pelerin: orman, pelerinli savaşçı, kılıç darbesi
+        for y in range(yukseklik):                     # yeşil orman geçişi
+            k = y / yukseklik
+            pygame.draw.line(yuzey, (int(115 - 55 * k), int(190 - 60 * k), int(140 - 55 * k)), (0, y), (genislik, y))
+        for x, gen in ((24, 12), (96, 16), (200, 14), (270, 12)):               # ağaç gövdeleri ve taçları
+            pygame.draw.rect(yuzey, (58, 110, 76), (x, 0, gen, 150))
+            pygame.draw.ellipse(yuzey, (70, 135, 90), (x - 34, 8 + x % 30, 80, 38))
+        pygame.draw.rect(yuzey, (72, 50, 36), (0, 150, genislik, 40))           # toprak
+        for x in range(0, genislik, 9):
+            pygame.draw.rect(yuzey, (52, 36, 26), (x, 160 + (x * 7) % 24, 3, 3))
+        pygame.draw.rect(yuzey, (78, 175, 62), (0, 150, genislik, 6))           # çimen
+        pygame.draw.arc(yuzey, BEYAZ, (78, 78, 90, 90), -1.1, 1.0, 5)           # kavisli kılıç darbesi
+        pygame.draw.arc(yuzey, (190, 230, 255), (84, 84, 78, 78), -1.0, 0.9, 2)
+        pygame.draw.polygon(yuzey, (200, 35, 45), [(98, 116), (80, 132), (84, 148), (100, 142)])   # kızıl pelerin
+        pygame.draw.rect(yuzey, (35, 35, 70), (97, 136, 4, 14))                 # bacaklar
+        pygame.draw.rect(yuzey, (45, 45, 85), (103, 136, 4, 14))
+        pygame.draw.rect(yuzey, (60, 90, 170), (96, 118, 12, 19))               # gövde
+        pygame.draw.rect(yuzey, (230, 180, 140), (97, 106, 10, 11))             # kafa
+        pygame.draw.rect(yuzey, (25, 20, 25), (97, 104, 10, 4))                 # saç
+        pygame.draw.rect(yuzey, (40, 30, 30), (99, 114, 8, 3))                  # sakal
+        pygame.draw.line(yuzey, (225, 232, 245), (108, 126), (138, 106), 3)     # kılıç
+        parlama_ciz(yuzey, BEYAZ, (140, 104), 18)
+        pygame.draw.ellipse(yuzey, (95, 60, 120), (198, 126, 34, 24))           # mor yaratık
+        pygame.draw.ellipse(yuzey, (150, 150, 165), (206, 134, 18, 14))
+        pygame.draw.rect(yuzey, (255, 230, 80), (205, 131, 5, 5))
+        pygame.draw.rect(yuzey, (255, 230, 80), (220, 131, 5, 5))
+        for x, y in ((165, 140), (178, 145), (250, 143)):                       # altınlar
+            parlama_ciz(yuzey, SARI, (x, y), 14)
+            pygame.draw.circle(yuzey, (255, 214, 64), (x, y), 5)
+            pygame.draw.circle(yuzey, (200, 140, 20), (x, y), 5, 1)
+
+    elif oyun_kimligi == "atessu":                     # Ateş ve Su: mağara, iki karakter, havuzlar, kapılar
+        yuzey.fill((26, 22, 42))
+        for y in range(0, yukseklik, 14):              # tuğla duvar
+            for x in range((y // 14 % 2) * 20, genislik, 40):
+                pygame.draw.rect(yuzey, (38, 32, 60), (x, y, 38, 12), 1)
+        pygame.draw.rect(yuzey, (80, 70, 100), (0, 150, genislik, 40))          # zemin
+        pygame.draw.rect(yuzey, (112, 102, 138), (0, 150, genislik, 4))
+        pygame.draw.rect(yuzey, (80, 70, 100), (110, 92, 80, 10))               # havadaki platform
+        pygame.draw.rect(yuzey, (112, 102, 138), (110, 92, 80, 3))
+        pygame.draw.rect(yuzey, (26, 22, 42), (118, 150, 64, 14))               # zemine oyulmuş havuzlar
+        pygame.draw.rect(yuzey, (255, 85, 30), (118, 153, 30, 11))              # lav
+        pygame.draw.rect(yuzey, (60, 150, 255), (152, 153, 30, 11))             # su
+        parlama_ciz(yuzey, (255, 85, 30), (133, 152), 22)
+        parlama_ciz(yuzey, (60, 150, 255), (167, 152), 22)
+        pygame.draw.rect(yuzey, (45, 12, 10), (14, 70, 34, 80))                 # ateş kapısı
+        pygame.draw.rect(yuzey, ATES, (14, 70, 34, 80), 3)
+        pygame.draw.rect(yuzey, (10, 18, 45), (252, 70, 34, 80))                # su kapısı
+        pygame.draw.rect(yuzey, (60, 150, 255), (252, 70, 34, 80), 3)
+        parlama_ciz(yuzey, ATES, (80, 130), 50)                                 # ateş karakteri
+        pygame.draw.polygon(yuzey, (255, 120, 30), [(66, 128), (80, 98), (94, 128)])
+        pygame.draw.ellipse(yuzey, (255, 100, 30), (66, 118, 28, 32))
+        pygame.draw.ellipse(yuzey, (255, 205, 70), (72, 126, 16, 20))
+        pygame.draw.rect(yuzey, BEYAZ, (73, 130, 4, 5))
+        pygame.draw.rect(yuzey, BEYAZ, (81, 130, 4, 5))
+        parlama_ciz(yuzey, (60, 150, 255), (220, 130), 50)                      # su karakteri
+        pygame.draw.polygon(yuzey, (50, 140, 255), [(206, 128), (220, 98), (234, 128)])
+        pygame.draw.ellipse(yuzey, (50, 140, 255), (206, 118, 28, 32))
+        pygame.draw.ellipse(yuzey, (150, 210, 255), (212, 126, 16, 20))
+        pygame.draw.rect(yuzey, BEYAZ, (213, 130, 4, 5))
+        pygame.draw.rect(yuzey, BEYAZ, (221, 130, 4, 5))
+        for x, renk in ((132, (255, 80, 60)), (168, (70, 160, 255))):           # elmaslar
+            parlama_ciz(yuzey, renk, (x, 74), 16)
+            pygame.draw.polygon(yuzey, renk, [(x, 64), (x + 7, 74), (x, 84), (x - 7, 74)])
+
+    elif oyun_kimligi == "altin":                      # Altın Al: gece gökyüzü, düşen altınlar, sepet
+        for y in range(yukseklik):
+            k = y / yukseklik
+            pygame.draw.line(yuzey, (int(18 + 45 * k), int(14 + 24 * k), int(42 - 22 * k)), (0, y), (genislik, y))
+        for _ in range(28):                            # yıldızlar
+            parlaklik = uretici.randint(90, 220)
+            yuzey.fill((parlaklik, parlaklik, 255), (uretici.randint(0, genislik), uretici.randint(0, 110), 2, 2))
+        for x, y, r in ((60, 30, 13), (140, 62, 15), (232, 26, 12), (196, 104, 14), (92, 112, 11), (266, 84, 10)):
+            parlama_ciz(yuzey, ALTIN, (x, y), r * 3)   # düşen altın paralar
+            pygame.draw.circle(yuzey, (255, 214, 64), (x, y), r)
+            pygame.draw.circle(yuzey, (200, 140, 20), (x, y), r, 2)
+            pygame.draw.circle(yuzey, (255, 236, 150), (x, y), max(2, r // 2), 1)
+        pygame.draw.polygon(yuzey, (140, 90, 45), [(110, 148), (190, 148), (178, 186), (122, 186)])   # sepet
+        pygame.draw.polygon(yuzey, (90, 55, 28), [(110, 148), (190, 148), (178, 186), (122, 186)], 3)
+        for x in (132, 150, 168):
+            pygame.draw.line(yuzey, (90, 55, 28), (x, 150), (x - (150 - x) // 4, 185), 2)
+        pygame.draw.rect(yuzey, (170, 115, 60), (104, 142, 92, 10), border_radius=4)
+        pygame.draw.rect(yuzey, (90, 55, 28), (104, 142, 92, 10), 2, border_radius=4)
+        for x in (128, 150, 172):                      # sepetin içindeki altınlar
+            pygame.draw.circle(yuzey, (255, 214, 64), (x, 140), 8)
+            pygame.draw.circle(yuzey, (200, 140, 20), (x, 140), 8, 2)
+        parlama_ciz(yuzey, ALTIN, (150, 140), 46)
+
+    elif oyun_kimligi == "golge":                      # Gölge Kule: mor gece, ay, parlayan kule, gölgeler
+        for y in range(yukseklik):
+            k = y / yukseklik
+            pygame.draw.line(yuzey, (int(14 + 34 * k), int(8 + 12 * k), int(32 + 40 * k)), (0, y), (genislik, y))
+        for _ in range(26):
+            parlaklik = uretici.randint(80, 210)
+            yuzey.fill((parlaklik, parlaklik, 255), (uretici.randint(0, genislik), uretici.randint(0, 120), 2, 2))
+        parlama_ciz(yuzey, (130, 120, 190), (240, 46), 44)                      # ay
+        pygame.draw.circle(yuzey, (225, 225, 245), (240, 46), 16)
+        pygame.draw.circle(yuzey, (190, 190, 215), (235, 42), 4)
+        pygame.draw.circle(yuzey, (190, 190, 215), (245, 52), 3)
+        parlama_ciz(yuzey, GOLGE, (150, 100), 96)                               # kulenin mor aurası
+        pygame.draw.rect(yuzey, (10, 6, 22), (112, 112, 76, 78))                # kule gövdesi (alttan üste daralır)
+        pygame.draw.rect(yuzey, (10, 6, 22), (124, 70, 52, 44))
+        pygame.draw.rect(yuzey, (10, 6, 22), (136, 30, 28, 42))
+        pygame.draw.polygon(yuzey, (10, 6, 22), [(130, 32), (150, 4), (170, 32)])
+        for dikdortgen in ((112, 112, 76, 78), (124, 70, 52, 44), (136, 30, 28, 42)):
+            pygame.draw.rect(yuzey, GOLGE, dikdortgen, 2)
+        pygame.draw.polygon(yuzey, GOLGE, [(130, 32), (150, 4), (170, 32)], 2)
+        for x, y, g, y2 in ((128, 126, 8, 16), (164, 126, 8, 16), (146, 144, 8, 18), (130, 82, 7, 12),
+                            (163, 82, 7, 12), (146, 44, 8, 12)):                # ışıklı pencereler
+            pygame.draw.rect(yuzey, SARI, (x, y, g, y2))
+        pygame.draw.ellipse(yuzey, (30, 18, 52), (-20, 168, 340, 44))           # yer sisi
+        for x, y in ((48, 156), (252, 150)):                                    # kırmızı gözlü gölgeler
+            pygame.draw.ellipse(yuzey, (6, 4, 14), (x - 16, y - 14, 32, 26))
+            pygame.draw.rect(yuzey, KIRMIZI, (x - 8, y - 7, 5, 5))
+            pygame.draw.rect(yuzey, KIRMIZI, (x + 3, y - 7, 5, 5))
+
     else:                                              # Siber Kaçış: neon binalar, robotlar, oyuncu
         yuzey.fill((8, 8, 21))
         for x in range(0, genislik, 30):
@@ -383,6 +616,8 @@ class Uygulama:
         self.bildirim = ("", 0.0, BEYAZ)  # alttaki geçici bildirim: (metin, kalan süre, renk)
         self.ikonlar = {o["kimlik"]: ikon_olustur(o["kimlik"]) for o in OYUNLAR}
         self.uzerinde = [0.0] * (len(OYUNLAR) + 1)    # her kartın "üzerine gelme" animasyon oranı (0-1)
+        self.kay = 0.0                  # kart şeridinin şu anki (animasyonlu) kaydırma konumu
+        self.kay_hedef = 0              # oklarla gidilmek istenen kaydırma konumu (kaçıncı karttan başlasın)
         self.bg_zaman = 0.0             # tema animasyonu için süre (ayardan kapatılınca durur)
         cizim = types.SimpleNamespace(      # ayarlar.py'nin kullandığı çizim/olay yardımcıları
             yazi=yazi_yaz, panel=panel_ciz, parlama=parlama_ciz, dugme=self.dugme_ciz, ses=ses_cal,
@@ -449,11 +684,47 @@ class Uygulama:
     def etiketler(self):
         return [t("et.kullanici"), t("et.sifre"), t("et.sifre2")][: self.kutu_sayisi()]
 
+    # --- kart şeridi (oyun listesi) yerleşimi
+    def toplam_oge(self):
+        """Şeritteki toplam kart sayısı: tüm oyunlar + sondaki 'yakında' kartı."""
+        return len(OYUNLAR) + 1
+
+    def en_fazla_kaydirma(self):
+        """Şerit en fazla kaç kart kaydırılabilir (0 ise tüm kartlar zaten sığıyor, ok gösterilmez)."""
+        return max(0, self.toplam_oge() - GORUNEN)
+
     def kart_dikdortgenleri(self):
-        """Menüdeki 3 kartın (2 oyun + 1 'yakında') dikdörtgenleri."""
-        genislik, yukseklik, bosluk = 300, 380, 40
-        baslangic_x = (GENISLIK - (3 * genislik + 2 * bosluk)) // 2
-        return [pygame.Rect(baslangic_x + i * (genislik + bosluk), 215, genislik, yukseklik) for i in range(3)]
+        """Şeritteki TÜM kartların dikdörtgenleri (şu anki kaydırma konumuna göre; ekran dışında kalanlar da dahil)."""
+        adim = KART_GEN + KART_BOSLUK
+        baslangic_x = (GENISLIK - (GORUNEN * KART_GEN + (GORUNEN - 1) * KART_BOSLUK)) // 2
+        return [pygame.Rect(int(baslangic_x + (i - self.kay) * adim), KART_Y, KART_GEN, KART_YUK)
+                for i in range(self.toplam_oge())]
+
+    def kart_alani(self):
+        """Kartların görünür olduğu pencere (kaydırırken dışarı taşan kısımlar kesilir)."""
+        return pygame.Rect(66, KART_Y - 40, GENISLIK - 132, KART_YUK + 80)
+
+    def sol_ok_dikdortgeni(self):
+        return pygame.Rect(10, KART_Y + KART_YUK // 2 - 45, 46, 90)
+
+    def sag_ok_dikdortgeni(self):
+        return pygame.Rect(GENISLIK - 56, KART_Y + KART_YUK // 2 - 45, 46, 90)
+
+    def nokta_dikdortgenleri(self):
+        """Kart şeridinin altındaki sayfa noktaları (kaç konum varsa o kadar)."""
+        n = self.en_fazla_kaydirma() + 1
+        if n <= 1:
+            return []
+        toplam = n * 14 + (n - 1) * 12
+        x0 = GENISLIK // 2 - toplam // 2
+        return [pygame.Rect(x0 + i * 26, KART_Y + KART_YUK + 34, 14, 14) for i in range(n)]
+
+    def kaydir(self, yon):
+        """Kart şeridini bir kart sola (-1) ya da sağa (+1) kaydırır."""
+        yeni = max(0, min(self.en_fazla_kaydirma(), self.kay_hedef + yon))
+        if yeni != self.kay_hedef:
+            ses_cal("tik")
+            self.kay_hedef = yeni
 
     def cikis_dikdortgeni(self):
         return pygame.Rect(GENISLIK - 246, 24, 160, 40)
@@ -518,7 +789,10 @@ class Uygulama:
             return
         try:
             baslatici = os.path.join(KLASOR, "oyun_baslatici.py")   # kullanıcının tuş ayarlarını oyuna uygular
-            komut = [sys.executable, baslatici, yol, oyun["kimlik"]] if os.path.exists(baslatici) else [sys.executable, yol]
+            if os.path.exists(baslatici) and not oyun.get("dogrudan"):
+                komut = [sys.executable, baslatici, yol, oyun["kimlik"]]
+            else:                                                   # 'dogrudan' oyunlar (ör. şeker) kendi kontrollerini kullanır
+                komut = [sys.executable, yol]
             ortam = dict(os.environ, OYUN_MERKEZI_KULLANICI=self.kullanici or "")
             self.surec = subprocess.Popen(komut, cwd=KLASOR, env=ortam)
         except OSError as hata:
@@ -600,7 +874,13 @@ class Uygulama:
                         self.odak = i
 
     def menu_olayi(self, olay):
-        """Oyun menüsü: karta tıklayınca oyun açılır, çıkış düğmesi hesaptan çıkarır."""
+        """Oyun menüsü: karta tıklayınca oyun açılır, oklar/tekerlek/← → tuşları kartları kaydırır,
+        çıkış düğmesi hesaptan çıkarır."""
+        if olay.type == pygame.MOUSEWHEEL:                 # fare tekerleği: yukarı = önceki, aşağı = sonraki oyunlar
+            dikey = olay.y or olay.x
+            if dikey:
+                self.kaydir(-1 if dikey > 0 else 1)
+            return
         if olay.type == pygame.MOUSEBUTTONDOWN and olay.button == 1:
             konum = self.mantiksal(olay.pos)
             if self.ayar_dikdortgeni().collidepoint(konum):
@@ -617,15 +897,32 @@ class Uygulama:
                 self.mod, self.odak = "giris", 0
                 self.mesaj = ("cikis.yapildi", TURKUAZ)
                 return
+            if self.en_fazla_kaydirma() > 0:               # oklar ve sayfa noktaları
+                if self.sol_ok_dikdortgeni().collidepoint(konum):
+                    self.kaydir(-1)
+                    return
+                if self.sag_ok_dikdortgeni().collidepoint(konum):
+                    self.kaydir(1)
+                    return
+                for j, nokta in enumerate(self.nokta_dikdortgenleri()):
+                    if nokta.inflate(12, 12).collidepoint(konum):
+                        if j != self.kay_hedef:
+                            ses_cal("tik")
+                        self.kay_hedef = j
+                        return
+            alan = self.kart_alani()
             for i, kart in enumerate(self.kart_dikdortgenleri()[: len(OYUNLAR)]):
-                if kart.collidepoint(konum):
+                if kart.collidepoint(konum) and alan.collidepoint(konum):
                     self.oyunu_baslat(OYUNLAR[i])
-        elif olay.type == pygame.KEYDOWN and olay.key in (
-            pygame.K_1, pygame.K_2, pygame.K_3
-        ):
-            indeks = olay.key - pygame.K_1
-            if indeks < len(OYUNLAR):
-                self.oyunu_baslat(OYUNLAR[indeks])
+        elif olay.type == pygame.KEYDOWN:
+            if olay.key in (pygame.K_LEFT, pygame.K_a):
+                self.kaydir(-1)
+            elif olay.key in (pygame.K_RIGHT, pygame.K_d):
+                self.kaydir(1)
+            elif pygame.K_1 <= olay.key <= pygame.K_9:     # 1-9: o sıradaki oyunu doğrudan başlat
+                indeks = olay.key - pygame.K_1
+                if indeks < len(OYUNLAR):
+                    self.oyunu_baslat(OYUNLAR[indeks])
 
     # --- çizim
     def arka_plan_ciz(self):
@@ -685,6 +982,17 @@ class Uygulama:
         yazi_yaz(yazi_k, t("ipucu.giris"), (100, 110, 150),
                  (kart.centerx, kart.bottom + 24), ortala=True)
 
+    def ok_ciz(self, dikdortgen, yon):
+        """Kart şeridinin yanındaki yön okunu çizer (yon: -1 sol, +1 sağ). Uçtayken sönük görünür."""
+        aktif = (self.kay_hedef > 0) if yon < 0 else (self.kay_hedef < self.en_fazla_kaydirma())
+        uzerinde = aktif and dikdortgen.collidepoint(self.fare)
+        renk = TURKUAZ if aktif else (70, 80, 120)
+        self.dugme_ciz(dikdortgen, " ", renk, uzerinde)
+        nabiz = math.sin(self.zaman * 5) * 2 if aktif else 0     # aktif ok hafifçe "nabız" atar
+        cx, cy = dikdortgen.centerx + yon * nabiz, dikdortgen.centery
+        nokta = [(cx - yon * 8, cy - 18), (cx - yon * 8, cy + 18), (cx + yon * 10, cy)]
+        pygame.draw.polygon(tuval, BEYAZ if aktif else (100, 110, 150), nokta)
+
     def menu_ciz(self, gecen):
         """Oyun kartlarının olduğu ana menüyü çizer."""
         parlama_ciz(tuval, ayarlar.AVATAR_RENKLER[AYAR.al("avatar") % ayarlar.AVATAR_SAYISI], (50, 44), 40)
@@ -706,9 +1014,19 @@ class Uygulama:
             yazi_yaz(yazi_xb, t("app.baslik"), renk, (GENISLIK // 2 + kayma, 120), ortala=True, seffaflik=140)
         yazi_yaz(yazi_xb, t("app.baslik"), BEYAZ, (GENISLIK // 2, 120), ortala=True)
         yazi_yaz(yazi_o, t("menu.sec"), (170, 190, 230), (GENISLIK // 2, 172), ortala=True)
+
+        # kart şeridi: kaydırma animasyonu (yumuşak geçiş)
+        self.kay += (self.kay_hedef - self.kay) * min(1, 10 * gecen)
+        if abs(self.kay_hedef - self.kay) < 0.002:
+            self.kay = float(self.kay_hedef)
+        alan = self.kart_alani()
+        tuval.set_clip(alan)                                    # kaydırırken taşan kartlar oklara binmesin
         for i, kart0 in enumerate(self.kart_dikdortgenleri()):
+            if kart0.right < alan.left or kart0.left > alan.right:   # tamamen görünmeyen kartı çizme
+                continue
             oyun_mu = i < len(OYUNLAR)                         # son kart oyun değil, "yakında" yer tutucusu
-            fare_uzerinde = oyun_mu and kart0.collidepoint(self.fare) and self.durum == "menu"
+            fare_uzerinde = (oyun_mu and kart0.collidepoint(self.fare) and alan.collidepoint(self.fare)
+                             and self.durum == "menu")
             self.uzerinde[i] += ((1.0 if fare_uzerinde else 0.0) - self.uzerinde[i]) * min(1, 12 * gecen)   # yumuşak geçiş
             oran = self.uzerinde[i]
             kart = kart0.move(0, -int(12 * oran))               # üzerine gelince kart hafifçe yukarı kalkar
@@ -721,8 +1039,8 @@ class Uygulama:
                 tuval.blit(self.ikonlar[oyun["kimlik"]], (kart.x, kart.y))
                 pygame.draw.line(tuval, renk, (kart.x, kart.y + 190), (kart.right, kart.y + 190), 2)
                 pygame.draw.rect(tuval, karart(renk, 0.45 + 0.55 * oran), kart, 3 if oran > 0.5 else 2)
-                yazi_yaz(yazi_b, t("oyun." + oyun["kimlik"] + ".baslik"), renk, (kart.centerx, kart.y + 222), ortala=True)
-                for j, satir in enumerate(satirlara_bol(t("oyun." + oyun["kimlik"] + ".aciklama"), yazi_k, kart.w - 40)[:4]):
+                yazi_yaz(yazi_b, oyun_metni(oyun["kimlik"], "baslik"), renk, (kart.centerx, kart.y + 222), ortala=True)
+                for j, satir in enumerate(satirlara_bol(oyun_metni(oyun["kimlik"], "aciklama"), yazi_k, kart.w - 40)[:4]):
                     yazi_yaz(yazi_k, satir, (190, 200, 230), (kart.centerx, kart.y + 256 + j * 20), ortala=True)
                 if oyun.get("rekor"):                           # oyunun rekor dosyası varsa göster
                     try:
@@ -748,6 +1066,18 @@ class Uygulama:
                 yazi_yaz(yazi_xb, "?", (80, 90, 130), (kart.centerx, kart.y + 130), ortala=True)
                 yazi_yaz(yazi_b, t("menu.yakinda"), (110, 120, 160), (kart.centerx, kart.y + 222), ortala=True)
                 yazi_yaz(yazi_k, t("menu.yeni"), (90, 100, 140), (kart.centerx, kart.y + 262), ortala=True)
+        tuval.set_clip(None)
+
+        # yan oklar ve sayfa noktaları (oyun sayısı 3'ü aşınca görünür)
+        if self.en_fazla_kaydirma() > 0:
+            self.ok_ciz(self.sol_ok_dikdortgeni(), -1)
+            self.ok_ciz(self.sag_ok_dikdortgeni(), 1)
+            for j, nokta in enumerate(self.nokta_dikdortgenleri()):
+                if j == self.kay_hedef:
+                    pygame.draw.circle(tuval, TURKUAZ, nokta.center, 7)
+                    parlama_ciz(tuval, TURKUAZ, nokta.center, 12)
+                else:
+                    pygame.draw.circle(tuval, (90, 100, 140), nokta.center, 5, 2)
 
     def oyun_acik_ciz(self):
         """Oyun çalışırken menünün üstüne bilgi perdesi koyar."""
@@ -755,7 +1085,7 @@ class Uygulama:
         perde.fill((0, 0, 12, 200))
         self.buyuk.blit(perde, (0, 0))
         oyun = self.acik_oyun
-        yazi_yaz(yazi_b, t("oyun.acik", oyun=t("oyun." + oyun["kimlik"] + ".baslik")), oyun["renk"], (GENISLIK // 2, YUKSEKLIK // 2 - 30), ortala=True)
+        yazi_yaz(yazi_b, t("oyun.acik", oyun=oyun_metni(oyun["kimlik"], "baslik")), oyun["renk"], (GENISLIK // 2, YUKSEKLIK // 2 - 30), ortala=True)
         yazi_yaz(yazi_o, t("oyun.donus"), BEYAZ, (GENISLIK // 2, YUKSEKLIK // 2 + 20), ortala=True)
 
     def adim(self, gecen):
@@ -805,4 +1135,3 @@ def ana():
 
 if __name__ == "__main__":
     ana()
-    

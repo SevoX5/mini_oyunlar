@@ -1,0 +1,8 @@
+üç yeni oyun ekledim:
+altın_al.py   burda tireme var düzletlicke ve devamını yapmamıl .
+golge_kule.py var sanrım ondada ses yok ve mevsim geçişleri eklenicek . ve tam ekran olucak .
+kızıl_pelerin .py bu da okey am şey direk tam ekran açılmıyor .  
+
+
+ve bunlar oyun.merkezine eklenmedi. 
+ve ateş ve su yapmıştım fakat orda karakterler sanırım gzüle olmamıştı onu düzletebilirm sabah .  ve ateş ve sudada ses yok . ikili oyu tarzında . 
